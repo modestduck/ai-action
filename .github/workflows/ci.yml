@@ -3,6 +3,8 @@
 #
 # test: format, lint, typecheck, the tests, and a check that dist/ is the
 # build of src/ (the runner runs dist/, with no install step).
+# gitleaks: scans the whole history for secrets (scripts/gitleaks.sh,
+# .gitleaks.toml), as in modestduck/ai.
 # self-test: runs this Action with `uses: ./` on the runner, with a real OIDC
 # token of GitHub and a fake run API on localhost.
 #
@@ -45,6 +47,18 @@ jobs:
         run: |
           git status --porcelain dist
           test -z "$(git status --porcelain dist)"
+
+  # The full history: the scan reads every commit that HEAD can reach.
+  # scripts/gitleaks.sh downloads the pinned gitleaks binary and checks its
+  # SHA-256.
+  gitleaks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/gitleaks.sh
 
   self-test:
     runs-on: ubuntu-24.04

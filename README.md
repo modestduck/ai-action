@@ -122,6 +122,8 @@ pnpm test
 
 The runner runs `dist/`, with no install step, so commit `dist/` with each change to `src/`. `pnpm test` builds `dist/` first, then runs the tests. The tests run the built Action against small fakes of the run API and of GitHub (`test/fakes.ts`). CI fails if `dist/` is not the build of `src/`.
 
+CI also scans the whole git history for secrets with `scripts/gitleaks.sh` and `.gitleaks.toml`. If gitleaks is on your PATH, you can run the script on your computer.
+
 The Action has no runtime dependencies. It calls only the run API, the runner's OIDC token endpoint, and the GitHub API.
 
 ## Versions
