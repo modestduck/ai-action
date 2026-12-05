@@ -1,0 +1,60 @@
+name: modestduck/ai-action
+description: >-
+  Starts an agent run on ai.modestduck.com with the job's GitHub OIDC token,
+  waits for it, and gives the typed output. It holds no secret.
+author: modestduck
+
+inputs:
+  agent:
+    description: The agent to run, for example pr-reviewer or pr-reviewer@12.
+    required: true
+  input:
+    description: The agent's input, a JSON object.
+    required: true
+  wait:
+    description: >-
+      true waits for the run and gives its output. false starts the run and
+      gives only run-id and run-url.
+    default: "true"
+  comments:
+    description: >-
+      summary posts the output as a PR comment, inline posts a review with a
+      comment on each issue line, none posts nothing. summary and inline need
+      pull-requests: write.
+    default: none
+  fail-if:
+    description: >-
+      An expression over the output. When it is true, the step fails, for
+      example output.verdict == 'request_changes'. A field that the output
+      does not have also fails the step.
+    default: ""
+  api-url:
+    description: The run API.
+    default: https://ai.modestduck.com/api
+  audience:
+    description: The audience of the OIDC token. It must match the service account's trust rule.
+    default: ai.modestduck.com
+  github-token:
+    description: The token that posts the comments.
+    default: ${{ github.token }}
+  poll-interval:
+    description: Seconds between two reads of the run.
+    default: "5"
+
+outputs:
+  result:
+    description: The run's typed output as JSON. Only when the run succeeded.
+  run-id:
+    description: The ID of the run.
+  run-url:
+    description: The URL of the run in the run API.
+
+runs:
+  using: node24
+  main: dist/main.js
+  post: dist/post.js
+  post-if: cancelled()
+
+branding:
+  icon: cpu
+  color: yellow

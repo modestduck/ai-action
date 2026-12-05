@@ -1,0 +1,46 @@
+# gitleaks config for ai.modestduck.com
+# Used by the agent proxy (pushes), the runtime (run outputs, PR comments)
+# and CI. Keeps gitleaks' default rules and adds the platform's own
+# credential formats, which the defaults don't know.
+
+title = "ai.modestduck.com"
+
+[extend]
+useDefault = true
+
+# Per-run virtual keys handed to sandboxes. Opaque, no signature.
+# Format: vk_ + 43 base62 characters (32 random bytes).
+[[rules]]
+id = "modestduck-virtual-key"
+description = "ai.modestduck.com per-run virtual key"
+regex = '''\bvk_[A-Za-z0-9]{43}\b'''
+keywords = ["vk_"]
+
+# Personal API keys for the public /v1 inference route.
+# Format: mdk_ + 43 base62 characters (32 random bytes).
+[[rules]]
+id = "modestduck-personal-api-key"
+description = "ai.modestduck.com personal API key"
+regex = '''\bmdk_[A-Za-z0-9]{43}\b'''
+entropy = 3.5
+keywords = ["mdk_"]
+
+# age private keys (SOPS and the connection controller's key).
+[[rules]]
+id = "age-secret-key"
+description = "age private key"
+regex = '''AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}'''
+keywords = ["age-secret-key-1"]
+
+# Anthropic API keys (the inference service's upstream key).
+[[rules]]
+id = "anthropic-api-key-modestduck"
+description = "Anthropic API key"
+regex = '''\bsk-ant-(?:api03|admin01)-[A-Za-z0-9_-]{80,100}'''
+keywords = ["sk-ant-"]
+
+# Test fixtures in the platform repo use obviously fake values.
+[allowlist]
+description = "Test fixtures"
+paths = ['''(^|/)fixtures/''', '''\.test\.ts$''']
+regexes = ['''mdk_0{43}''', '''AGE-SECRET-KEY-1Q{58}''']

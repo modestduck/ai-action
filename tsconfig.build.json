@@ -1,0 +1,14 @@
+{
+  // Writes dist/ from src/ (not the tests). dist/ is committed: the runner
+  // runs dist/main.js and dist/post.js, with no install step. CI fails when
+  // dist/ is not the build of src/.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "newLine": "lf"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

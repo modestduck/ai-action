@@ -1,0 +1,21 @@
+{
+  // Node 24 runs the TypeScript sources directly by stripping types (the
+  // tests do). tsc checks the types, and tsconfig.build.json writes dist/,
+  // which the runner runs. These options keep the code strippable.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "test", "*.ts"]
+}
