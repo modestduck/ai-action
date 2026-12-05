@@ -1,0 +1,4 @@
+# Refuse packages younger than 14 days (20160 minutes): a new release that
+# turns out to be malicious is often found and pulled within days. CI checks
+# the whole lockfile with pnpm dedupe --check.
+minimumReleaseAge: 20160

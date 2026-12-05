@@ -1,0 +1,4 @@
+# Prettier also skips the files in .gitignore.
+pnpm-lock.yaml
+# tsc writes these files (pnpm build). Do not edit them.
+dist/
