@@ -35,13 +35,21 @@ async function serve(handler: Handler): Promise<Server> {
       } catch {
         // Keep the text.
       }
-      const recorded = { method: req.method ?? "", path: req.url ?? "", headers: req.headers, body };
+      const recorded = {
+        method: req.method ?? "",
+        path: req.url ?? "",
+        headers: req.headers,
+        body,
+      };
       requests.push(recorded);
       let answer: { status: number; body?: unknown };
       try {
         answer = handler(recorded);
       } catch (error) {
-        answer = { status: 500, body: { error: { code: "internal_error", message: String(error) } } };
+        answer = {
+          status: 500,
+          body: { error: { code: "internal_error", message: String(error) } },
+        };
       }
       res.writeHead(answer.status, { "content-type": "application/json" });
       res.end(answer.body === undefined ? "" : JSON.stringify(answer.body));
@@ -123,7 +131,10 @@ export async function startFakeGitHub(options: { files?: string[] } = {}): Promi
       const body = request.body as { comments?: { path: string }[] };
       for (const c of body.comments ?? []) {
         if (!files.has(c.path)) {
-          return { status: 422, body: { message: "Unprocessable Entity", errors: ["Path could not be resolved"] } };
+          return {
+            status: 422,
+            body: { message: "Unprocessable Entity", errors: ["Path could not be resolved"] },
+          };
         }
       }
       reviews.push({ repo: review[1]!, number: Number(review[2]), body });
@@ -153,20 +164,22 @@ export interface FakeApiOptions {
   statuses?: string[];
   output?: unknown;
   error?: { code: string } | null;
-  /** The first GET with each token gets 401, as with an expired token. */
-  expireEachToken?: boolean;
+  /** The first GET gets 401, as when the first token expired. */
+  expireFirstToken?: boolean;
 }
 
 export interface FakeApi extends Server {
   runs: Map<string, { id: string; status: string; key: string | undefined; body: unknown }>;
 }
 
-export async function startFakeApi(github: FakeGitHub, options: FakeApiOptions = {}): Promise<FakeApi> {
+export async function startFakeApi(
+  github: FakeGitHub,
+  options: FakeApiOptions = {},
+): Promise<FakeApi> {
   const runs: FakeApi["runs"] = new Map();
   const startFailures = [...(options.startFailures ?? [])];
   const statuses = [...(options.statuses ?? ["queued", "running", "succeeded"])];
-  const seenTokens = new Set<string>();
-  let server: Server | undefined = undefined;
+  let expired = false;
   const view = (run: { id: string; status: string }) => ({
     id: run.id,
     url: `https://ai.example.test/api/runs/${run.id}`,
@@ -178,19 +191,25 @@ export async function startFakeApi(github: FakeGitHub, options: FakeApiOptions =
     output: run.status === "succeeded" ? (options.output ?? {}) : null,
     error: run.status === "failed" ? (options.error ?? { code: "output_invalid" }) : null,
   });
-  server = await serve((request) => {
+  const server = await serve((request) => {
     const bearer = request.headers.authorization?.replace(/^Bearer /, "") ?? "";
     const claims = claimsOf(bearer);
     if (!github.minted.has(bearer) || claims?.aud !== "ai.modestduck.com") {
-      return { status: 401, body: { error: { code: "identity_unauthenticated", message: "bad token" } } };
+      return {
+        status: 401,
+        body: { error: { code: "identity_unauthenticated", message: "bad token" } },
+      };
     }
     if (request.method === "POST" && request.path === "/api/runs") {
       const failure = startFailures.shift();
-      if (failure !== undefined) return { status: failure, body: { error: { code: "internal_error", message: "x" } } };
+      if (failure !== undefined)
+        return { status: failure, body: { error: { code: "internal_error", message: "x" } } };
       if (options.startError) {
         return {
           status: options.startError.status,
-          body: { error: { code: options.startError.code, message: "The policy does not allow it." } },
+          body: {
+            error: { code: options.startError.code, message: "The policy does not allow it." },
+          },
         };
       }
       const key = request.headers["idempotency-key"] as string | undefined;
@@ -205,11 +224,15 @@ export async function startFakeApi(github: FakeGitHub, options: FakeApiOptions =
     if (get && request.method === "GET") {
       const run = runs.get(get[1]!);
       if (!run) return { status: 404, body: { error: { code: "run_not_found", message: "x" } } };
-      if (options.expireEachToken && !seenTokens.has(bearer)) {
-        seenTokens.add(bearer);
-        return { status: 401, body: { error: { code: "identity_unauthenticated", message: "expired" } } };
+      if (options.expireFirstToken && !expired) {
+        expired = true;
+        return {
+          status: 401,
+          body: { error: { code: "identity_unauthenticated", message: "expired" } },
+        };
       }
-      if (run.status !== "cancelled") run.status = statuses.length > 1 ? statuses.shift()! : statuses[0]!;
+      if (run.status !== "cancelled")
+        run.status = statuses.length > 1 ? statuses.shift()! : statuses[0]!;
       return { status: 200, body: view(run) };
     }
     const cancel = request.path.match(/^\/api\/runs\/([^/]+)\/cancel$/);

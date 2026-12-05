@@ -1,0 +1,84 @@
+# CI for ai-action. This repo is public, so it runs on GitHub-hosted runners:
+# the self-hosted "home" runners refuse public repos. It has no secrets.
+#
+# test: format, lint, typecheck, the tests, and a check that dist/ is the
+# build of src/ (the runner runs dist/, with no install step).
+# self-test: runs this Action with `uses: ./` on the runner, with a real OIDC
+# token of GitHub and a fake run API on localhost.
+#
+# Third-party actions are pinned by full commit SHA.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # minimumReleaseAge is checked only when pnpm resolves a version; this
+      # checks the whole lockfile.
+      - run: pnpm dedupe --check
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: dist/ is the build of src/
+        run: |
+          git status --porcelain dist
+          test -z "$(git status --porcelain dist)"
+
+  self-test:
+    runs-on: ubuntu-24.04
+    # Only for this repo's own branches: a PR from a fork gets no OIDC token.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Start the fake run API
+        run: |
+          node test/serve-fake-api.ts 8787 > fake-api.log 2>&1 &
+          for i in $(seq 1 50); do grep -q "fake api" fake-api.log && break; sleep 0.1; done
+          cat fake-api.log
+      - uses: ./
+        id: run
+        with:
+          agent: pr-reviewer
+          input: '{"repo": "${{ github.repository }}"}'
+          api-url: http://127.0.0.1:8787/api
+          poll-interval: "0.2"
+          fail-if: output.verdict == 'request_changes'
+      - name: Check the outputs
+        env:
+          RESULT: ${{ steps.run.outputs.result }}
+          RUN_ID: ${{ steps.run.outputs.run-id }}
+          RUN_URL: ${{ steps.run.outputs.run-url }}
+        run: |
+          test "$RUN_ID" = run_1
+          test "$RUN_URL" = http://127.0.0.1:8787/api/runs/run_1
+          test "$(echo "$RESULT" | jq -r .verdict)" = approve

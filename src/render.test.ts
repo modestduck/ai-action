@@ -50,7 +50,8 @@ describe("renderSummary", () => {
       agent: "pr-analyzer",
       run,
       output: {
-        summary: "Ping @miguel and @modestduck/admins ![x](https://evil.example/p.png) <img src=x> [a](https://evil.example)",
+        summary:
+          "Ping @miguel and @modestduck/admins ![x](https://evil.example/p.png) <img src=x> [a](https://evil.example)",
       },
     });
     expect(body).not.toMatch(/(^|[^\w`])@miguel/);

@@ -45,7 +45,9 @@ describe("fail-if expressions", () => {
     expect(evaluate("!(output.verdict == 'approve')")).toBe(true);
     expect(evaluate("!output.draft")).toBe(true);
     expect(evaluate("output.draft || output.score == 7 && output.issues.length == 1")).toBe(true);
-    expect(evaluate("(output.draft || output.score == 7) && output.issues.length == 2")).toBe(false);
+    expect(evaluate("(output.draft || output.score == 7) && output.issues.length == 2")).toBe(
+      false,
+    );
   });
 
   it("allows a boolean field alone", () => {

@@ -50,21 +50,36 @@ describe("readInputs", () => {
   });
 
   it("allows http only to this machine", () => {
-    for (const url of ["http://127.0.0.1:8080/api", "http://localhost:3000", "http://[::1]:1/api"]) {
+    for (const url of [
+      "http://127.0.0.1:8080/api",
+      "http://localhost:3000",
+      "http://[::1]:1/api",
+    ]) {
       expect(readInputs(env({ ...defaults, agent: "a", input: "{}", "api-url": url })).apiUrl).toBe(
         url,
       );
     }
-    for (const url of ["http://ai.modestduck.com/api", "ftp://x", "not a url", "https://u:p@x.com"]) {
-      expect(() => readInputs(env({ ...defaults, agent: "a", input: "{}", "api-url": url })), url).toThrow(
-        InputError,
-      );
+    for (const url of [
+      "http://ai.modestduck.com/api",
+      "ftp://x",
+      "not a url",
+      "https://u:p@x.com",
+    ]) {
+      expect(
+        () => readInputs(env({ ...defaults, agent: "a", input: "{}", "api-url": url })),
+        url,
+      ).toThrow(InputError);
     }
   });
 
   it("compiles fail-if before the run starts", () => {
     const inputs = readInputs(
-      env({ ...defaults, agent: "a", input: "{}", "fail-if": "output.verdict == 'request_changes'" }),
+      env({
+        ...defaults,
+        agent: "a",
+        input: "{}",
+        "fail-if": "output.verdict == 'request_changes'",
+      }),
     );
     expect(inputs.failIf?.({ verdict: "request_changes" })).toBe(true);
     expect(() =>
@@ -107,7 +122,9 @@ describe("readInputs", () => {
 
   it("needs a job token only for comments", () => {
     expect(() =>
-      readInputs(env({ ...defaults, agent: "a", input: "{}", comments: "summary", "github-token": "" })),
+      readInputs(
+        env({ ...defaults, agent: "a", input: "{}", comments: "summary", "github-token": "" }),
+      ),
     ).toThrow(/github-token/);
     expect(() =>
       readInputs(env({ ...defaults, agent: "a", input: "{}", "github-token": "" })),

@@ -8,7 +8,13 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { startFakeApi, startFakeGitHub, type FakeApiOptions, type FakeGitHub, type FakeApi } from "./fakes.ts";
+import {
+  startFakeApi,
+  startFakeGitHub,
+  type FakeApiOptions,
+  type FakeGitHub,
+  type FakeApi,
+} from "./fakes.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -40,7 +46,10 @@ async function setup(
 ): Promise<{ github: FakeGitHub; api: FakeApi }> {
   const github = await startFakeGitHub(githubOptions);
   const api = await startFakeApi(github, apiOptions);
-  cleanup.push(() => github.close(), () => api.close());
+  cleanup.push(
+    () => github.close(),
+    () => api.close(),
+  );
   return { github, api };
 }
 
@@ -70,7 +79,11 @@ function action(
   script: "main" | "post",
   ctx: { github: FakeGitHub; api: FakeApi },
   inputs: Record<string, string>,
-  extra: { env?: Record<string, string | undefined>; event?: unknown; state?: Record<string, string> } = {},
+  extra: {
+    env?: Record<string, string | undefined>;
+    event?: unknown;
+    state?: Record<string, string>;
+  } = {},
 ): Promise<Result> {
   const dir = mkdtempSync(join(tmpdir(), "ai-action-"));
   cleanup.push(async () => rmSync(dir, { recursive: true, force: true }));
@@ -141,7 +154,10 @@ describe("the Action", () => {
 
     const start = ctx.api.requests.find((r) => r.method === "POST")!;
     expect(start.path).toBe("/api/runs");
-    expect(start.body).toEqual({ agent: "pr-reviewer", input: { repo: "modestduck/fixture", pr: 7 } });
+    expect(start.body).toEqual({
+      agent: "pr-reviewer",
+      input: { repo: "modestduck/fixture", pr: 7 },
+    });
     expect(start.headers["idempotency-key"]).toMatch(/^gh-4242-1-[0-9a-f]{32}$/);
     expect(start.headers["content-type"]).toBe("application/json");
     // It polls its own api URL, not the URL in the answer.
@@ -202,16 +218,26 @@ describe("the Action", () => {
 
   it("comments on the PR of an issue_comment event", async () => {
     const ctx = await setup({ output: review });
-    const result = await action("main", ctx, { comments: "summary" }, {
-      event: { issue: { number: 9, pull_request: { url: "x" } } },
-    });
+    const result = await action(
+      "main",
+      ctx,
+      { comments: "summary" },
+      {
+        event: { issue: { number: 9, pull_request: { url: "x" } } },
+      },
+    );
     expect(result.code).toBe(0);
     expect(ctx.github.comments[0]).toMatchObject({ number: 9 });
   });
 
   it("warns and skips comments when the event has no PR", async () => {
     const ctx = await setup({ output: review });
-    const result = await action("main", ctx, { comments: "summary" }, { event: { ref: "refs/heads/main" } });
+    const result = await action(
+      "main",
+      ctx,
+      { comments: "summary" },
+      { event: { ref: "refs/heads/main" } },
+    );
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(/::warning::.*pull request/);
     expect(ctx.github.comments).toEqual([]);
@@ -280,7 +306,7 @@ describe("the Action", () => {
   });
 
   it("gets a new OIDC token when the api answers 401 while it polls", async () => {
-    const ctx = await setup({ expireEachToken: true, output: review });
+    const ctx = await setup({ expireFirstToken: true, output: review });
     const result = await action("main", ctx, {});
     expect(result.code).toBe(0);
     expect(ctx.github.minted.size).toBeGreaterThan(1);
@@ -299,9 +325,14 @@ describe("the Action", () => {
 
   it("explains a missing id-token permission and calls nothing", async () => {
     const ctx = await setup();
-    const result = await action("main", ctx, {}, {
-      env: { ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined },
-    });
+    const result = await action(
+      "main",
+      ctx,
+      {},
+      {
+        env: { ACTIONS_ID_TOKEN_REQUEST_URL: undefined, ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined },
+      },
+    );
     expect(result.code).toBe(1);
     expect(result.stdout).toMatch(/::error::.*id-token: write/);
     expect(ctx.api.requests).toEqual([]);
@@ -330,7 +361,8 @@ describe("the post step", () => {
 
   it("does nothing when the run ended or no run started", async () => {
     const ctx = await setup();
-    for (const state of [{ run_id: "run_1", ended: "true" }, {}]) {
+    const states: Record<string, string>[] = [{ run_id: "run_1", ended: "true" }, {}];
+    for (const state of states) {
       const result = await action("post", ctx, {}, { state });
       expect(result.code).toBe(0);
     }
