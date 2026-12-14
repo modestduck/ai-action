@@ -68,7 +68,7 @@ A PR from a fork gets no OIDC token, so the Action cannot run there.
 2. It gets the job's OIDC token for the audience, and masks it in the log.
 3. It starts the run with `POST /runs`. The `Idempotency-Key` header holds the workflow run ID, the attempt, and a hash of the job, the step, the agent and the input. If the request fails with a network error, 429 or 5xx, the step tries again up to 3 times with the same key, so it never starts two runs. A re-run of the job (a new attempt) starts a new run.
 4. It reads the run every `poll-interval` seconds until the run ends. Before each read, it reads the run's new events (`GET /runs/:id/events`) and logs one line for each status and each turn (see [Progress in the log](#progress-in-the-log)). If the api answers 401, it gets a new token and tries again once. If the api cannot be reached for 5 minutes, the step fails.
-5. If the run failed or was cancelled, the step fails with the run's error code.
+5. If the run failed or was cancelled, the step fails with the run's error code. If the agent ended the run with a question (`needs_input`), the step fails and shows the question and the run's link: answer it in the app.
 6. If the run succeeded, the step sets `result`, writes the output to the job summary, posts the comments, and then applies `fail-if`.
 
 If the job is cancelled while the run goes on (for example, a new push cancels the old review through `concurrency`), the post step calls `POST /runs/:id/cancel`. A run started with `wait: false` is not cancelled.
@@ -148,5 +148,6 @@ The Action has no runtime dependencies. It calls only the run API, the runner's 
 
 | Release  | Change                                                  |
 | -------- | ------------------------------------------------------- |
+| `v1.2.0` | Ends when the run asks a question (`needs_input`)       |
 | `v1.1.0` | Logs one line for each status and turn event of the run |
 | `v1.0.0` | The first release                                       |

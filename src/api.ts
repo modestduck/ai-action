@@ -14,7 +14,8 @@ export interface Run {
   error: { code: string } | null;
 }
 
-export const ENDED = new Set(["succeeded", "failed", "cancelled"]);
+/** The final statuses. needs_input: the agent ended the run with a question (T083). */
+export const ENDED = new Set(["succeeded", "failed", "cancelled", "needs_input"]);
 
 /** One event of a run (GET /runs/:id/events). */
 export interface RunEvent {

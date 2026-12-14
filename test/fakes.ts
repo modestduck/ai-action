@@ -214,7 +214,8 @@ export async function startFakeApi(
     identity: "serviceAccount:fixture-ci",
     status: run.status,
     input: {},
-    output: run.status === "succeeded" ? (options.output ?? {}) : null,
+    output:
+      run.status === "succeeded" || run.status === "needs_input" ? (options.output ?? {}) : null,
     error: run.status === "failed" ? (options.error ?? { code: "output_invalid" }) : null,
   });
   const server = await serve((request) => {

@@ -240,6 +240,23 @@ describe("the Action", () => {
     expect(result.stdout).toContain("Run run_1: failed (run_timeout)");
   });
 
+  it("fails the step and shows the question when the run ends in needs_input (T083)", async () => {
+    const ctx = await setup({
+      statuses: ["running", "needs_input"],
+      output: {
+        status: "needs_input",
+        question: "Light or dark theme first?\n::set-output name=x::y",
+      },
+    });
+    const result = await action("main", ctx, {});
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("Run run_1: needs_input");
+    expect(result.stdout).toMatch(
+      /::error::The run needs input: .*Answer it in the app .*Question: Light or dark theme first\? ::set-output name=x::y/,
+    );
+    expect(result.outputs.result).toBeUndefined();
+  });
+
   it("falls back to the status lines when the api has no events", async () => {
     const ctx = await setup({ output: review, events: "missing" });
     const result = await action("main", ctx, {});

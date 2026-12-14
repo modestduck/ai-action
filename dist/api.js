@@ -3,7 +3,8 @@
 // Every request sends the job's OIDC token; a 401 gets one new token and one
 // more try. URLs are built from api-url, never taken from an answer.
 import { NetworkError, requestJson, sleep } from "./http.js";
-export const ENDED = new Set(["succeeded", "failed", "cancelled"]);
+/** The final statuses. needs_input: the agent ended the run with a question (T083). */
+export const ENDED = new Set(["succeeded", "failed", "cancelled", "needs_input"]);
 function eventsOf(body, since) {
     const page = body;
     if (!page || !Array.isArray(page.events))

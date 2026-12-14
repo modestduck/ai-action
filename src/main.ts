@@ -7,7 +7,7 @@ import { gitHub, GitHubError, pullRequestOf } from "./github.ts";
 import { NetworkError, sleep } from "./http.ts";
 import { readInputs, type Inputs } from "./inputs.ts";
 import { oidcTokens } from "./oidc.ts";
-import { eventLine } from "./progress.ts";
+import { eventLine, oneLine } from "./progress.ts";
 import { inlineComments, renderSummary } from "./render.ts";
 import { appendSummary, error, info, saveState, setOutput, warning, type Env } from "./runner.ts";
 
@@ -122,6 +122,16 @@ export async function main(env: Env): Promise<boolean> {
 
   const run = ENDED.has(started.status) ? started : await wait(api, started, inputs);
   saveState(env, "ended", "true");
+  if (run.status === "needs_input") {
+    // The agent asks a question (T083). A workflow step cannot answer it: the
+    // step fails and says where to answer.
+    const question = (run.output as { question?: unknown } | null)?.question;
+    error(
+      `The run needs input: the agent asks a question. Answer it in the app (${run.url}).` +
+        (typeof question === "string" ? ` Question: ${oneLine(question, 500)}` : ""),
+    );
+    return false;
+  }
   if (run.status !== "succeeded") {
     error(`The run ${run.status}: ${run.error?.code ?? "no error code"} (${run.url})`);
     return false;
