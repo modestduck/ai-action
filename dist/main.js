@@ -6,7 +6,7 @@ import { gitHub, GitHubError, pullRequestOf } from "./github.js";
 import { NetworkError, sleep } from "./http.js";
 import { readInputs } from "./inputs.js";
 import { oidcTokens } from "./oidc.js";
-import { eventLine } from "./progress.js";
+import { eventLine, oneLine } from "./progress.js";
 import { inlineComments, renderSummary } from "./render.js";
 import { appendSummary, error, info, saveState, setOutput, warning } from "./runner.js";
 /** How long polling goes on while the api cannot be reached or answers 5xx. */
@@ -122,6 +122,14 @@ export async function main(env) {
     saveState(env, "run_id", started.id);
     const run = ENDED.has(started.status) ? started : await wait(api, started, inputs);
     saveState(env, "ended", "true");
+    if (run.status === "needs_input") {
+        // The agent asks a question (T083). A workflow step cannot answer it: the
+        // step fails and says where to answer.
+        const question = run.output?.question;
+        error(`The run needs input: the agent asks a question. Answer it in the app (${run.url}).` +
+            (typeof question === "string" ? ` Question: ${oneLine(question, 500)}` : ""));
+        return false;
+    }
     if (run.status !== "succeeded") {
         error(`The run ${run.status}: ${run.error?.code ?? "no error code"} (${run.url})`);
         return false;
