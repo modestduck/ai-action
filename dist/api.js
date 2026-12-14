@@ -1,8 +1,27 @@
-// The client of the run API (POST /runs, GET /runs/:id, POST /runs/:id/cancel).
+// The client of the run API (POST /runs, GET /runs/:id, GET /runs/:id/events,
+// POST /runs/:id/cancel).
 // Every request sends the job's OIDC token; a 401 gets one new token and one
 // more try. URLs are built from api-url, never taken from an answer.
 import { NetworkError, requestJson, sleep } from "./http.js";
 export const ENDED = new Set(["succeeded", "failed", "cancelled"]);
+function eventsOf(body, since) {
+    const page = body;
+    if (!page || !Array.isArray(page.events))
+        throw new ApiError(0, "bad_answer", "The api gave no events.");
+    const events = [];
+    for (const item of page.events) {
+        const event = item;
+        if (!event ||
+            typeof event.seq !== "number" ||
+            typeof event.type !== "string" ||
+            typeof event.data !== "object" ||
+            event.data === null)
+            continue;
+        events.push({ seq: event.seq, type: event.type, data: event.data });
+    }
+    const next = typeof page.next === "number" ? page.next : (events.at(-1)?.seq ?? since);
+    return { events, next: Math.max(next, since) };
+}
 export class ApiError extends Error {
     status;
     code;
@@ -87,6 +106,14 @@ export function runApi(base, tokens, options) {
             if (answer.status !== 200)
                 throw apiError(answer);
             return runOf(answer.body);
+        },
+        /** GET /runs/:id/events?since=<seq>: the events after seq `since`, oldest first. */
+        async events(id, since) {
+            const seq = Math.max(0, Math.trunc(since));
+            const answer = await call("GET", `/runs/${checkRunId(id)}/events?since=${seq}`);
+            if (answer.status !== 200)
+                throw apiError(answer);
+            return eventsOf(answer.body, seq);
         },
         /** POST /runs/:id/cancel. */
         async cancel(id) {

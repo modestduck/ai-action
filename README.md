@@ -67,11 +67,27 @@ A PR from a fork gets no OIDC token, so the Action cannot run there.
 1. It reads and checks the inputs. A bad input or a bad `fail-if` stops the step before it calls the network.
 2. It gets the job's OIDC token for the audience, and masks it in the log.
 3. It starts the run with `POST /runs`. The `Idempotency-Key` header holds the workflow run ID, the attempt, and a hash of the job, the step, the agent and the input. If the request fails with a network error, 429 or 5xx, the step tries again up to 3 times with the same key, so it never starts two runs. A re-run of the job (a new attempt) starts a new run.
-4. It reads the run every `poll-interval` seconds until the run ends. It logs each status. If the api answers 401, it gets a new token and tries again once. If the api cannot be reached for 5 minutes, the step fails.
+4. It reads the run every `poll-interval` seconds until the run ends. Before each read, it reads the run's new events (`GET /runs/:id/events`) and logs one line for each status and each turn (see [Progress in the log](#progress-in-the-log)). If the api answers 401, it gets a new token and tries again once. If the api cannot be reached for 5 minutes, the step fails.
 5. If the run failed or was cancelled, the step fails with the run's error code.
 6. If the run succeeded, the step sets `result`, writes the output to the job summary, posts the comments, and then applies `fail-if`.
 
 If the job is cancelled while the run goes on (for example, a new push cancels the old review through `concurrency`), the post step calls `POST /runs/:id/cancel`. A run started with `wait: false` is not cancelled.
+
+## Progress in the log
+
+While it waits, the step logs the run's progress, one line for each event:
+
+```text
+Run 0b6f3c1e-…: queued
+Run 0b6f3c1e-…: running
+Run 0b6f3c1e-…: turn 1 [read, bash]: Reading the diff and running the tests.
+Run 0b6f3c1e-…: turn 2 [submit_result]: The change is safe: approve.
+Run 0b6f3c1e-…: succeeded
+```
+
+A turn line has the turn number, the tools that the agent used in it, and the start of the agent's text (200 characters at most). The api scans this text for secrets before it keeps it; if it finds one, the line says `excerpt not kept`. The step puts the text on one line after `Run …: turn`, so it can never be read as a workflow command.
+
+A failed read of the events does not fail the step. If the api has no events (an api from before this version), the step writes a warning and logs each status that it sees, as before.
 
 ## Comments
 
@@ -129,3 +145,8 @@ The Action has no runtime dependencies. It calls only the run API, the runner's 
 ## Versions
 
 `v1` points to the latest release of version 1. Pin a full commit SHA if you want a fixed version.
+
+| Release  | Change                                                  |
+| -------- | ------------------------------------------------------- |
+| `v1.1.0` | Logs one line for each status and turn event of the run |
+| `v1.0.0` | The first release                                       |

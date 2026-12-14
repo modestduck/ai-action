@@ -6,14 +6,54 @@ import { gitHub, GitHubError, pullRequestOf } from "./github.js";
 import { NetworkError, sleep } from "./http.js";
 import { readInputs } from "./inputs.js";
 import { oidcTokens } from "./oidc.js";
+import { eventLine } from "./progress.js";
 import { inlineComments, renderSummary } from "./render.js";
 import { appendSummary, error, info, saveState, setOutput, warning } from "./runner.js";
 /** How long polling goes on while the api cannot be reached or answers 5xx. */
 const UNREACHABLE_MS = 5 * 60_000;
+/** The most event pages that one read takes (500 events each). */
+const EVENT_PAGES = 10;
+/**
+ * Waits for the run to end. Each round reads the run's new events and prints
+ * one line for each status and turn event (T082), then reads the run. An api
+ * without GET /runs/:id/events (an older one) gives the old lines: one line
+ * for each status that a read of the run sees.
+ */
 async function wait(api, run, inputs) {
     let last = "";
     let failingSince;
+    let since = 0;
+    let events = true;
+    const readEvents = async () => {
+        if (!events)
+            return;
+        try {
+            for (let page = 0; page < EVENT_PAGES; page++) {
+                const got = await api.events(run.id, since);
+                for (const event of got.events) {
+                    if (event.seq <= since)
+                        continue;
+                    const line = eventLine(run.id, event);
+                    if (line !== undefined)
+                        info(line);
+                    since = event.seq;
+                }
+                since = Math.max(since, got.next);
+                if (got.events.length < 500)
+                    break;
+            }
+        }
+        catch (caught) {
+            // The events only show progress: a failed read never fails the step.
+            // A refusal (not 429 or 5xx) means this api has no events.
+            if (caught instanceof ApiError && !api.transient(caught.status)) {
+                events = false;
+                warning(`No live progress for this run: ${caught.message}`);
+            }
+        }
+    };
     for (;;) {
+        await readEvents();
         let current;
         try {
             current = await api.get(run.id);
@@ -30,7 +70,10 @@ async function wait(api, run, inputs) {
             warning(`Cannot read the run, trying again: ${caught.message}`);
         }
         if (current) {
-            if (current.status !== last)
+            // The last read of the events gives the final status line.
+            if (ENDED.has(current.status))
+                await readEvents();
+            if (!events && current.status !== last)
                 info(`Run ${current.id}: ${current.status}`);
             last = current.status;
             if (ENDED.has(current.status))
