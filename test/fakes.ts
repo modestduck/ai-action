@@ -166,10 +166,22 @@ export interface FakeApiOptions {
   error?: { code: string } | null;
   /** The first GET gets 401, as when the first token expired. */
   expireFirstToken?: boolean;
+  /** The turn events that the run reports, one at each read while it runs (T082). */
+  turns?: Record<string, unknown>[];
+  /** "missing": GET /runs/:id/events answers 404, as an api from before T080. */
+  events?: "missing";
+}
+
+interface FakeRun {
+  id: string;
+  status: string;
+  key: string | undefined;
+  body: unknown;
+  events: { seq: number; time: string; type: string; data: Record<string, unknown> }[];
 }
 
 export interface FakeApi extends Server {
-  runs: Map<string, { id: string; status: string; key: string | undefined; body: unknown }>;
+  runs: Map<string, FakeRun>;
 }
 
 export async function startFakeApi(
@@ -179,7 +191,21 @@ export async function startFakeApi(
   const runs: FakeApi["runs"] = new Map();
   const startFailures = [...(options.startFailures ?? [])];
   const statuses = [...(options.statuses ?? ["queued", "running", "succeeded"])];
+  const turns = [...(options.turns ?? [])];
   let expired = false;
+  const emit = (run: FakeRun, type: string, data: Record<string, unknown>) =>
+    run.events.push({ seq: run.events.length + 1, time: new Date().toISOString(), type, data });
+  /** Sets the status, with its status event, as the api's trigger does. */
+  const setStatus = (run: FakeRun, status: string) => {
+    if (run.status === status) return;
+    run.status = status;
+    emit(run, "status", {
+      status,
+      ...(status === "failed" && {
+        error_code: (options.error ?? { code: "output_invalid" }).code,
+      }),
+    });
+  };
   const view = (run: { id: string; status: string }) => ({
     id: run.id,
     url: `https://ai.example.test/api/runs/${run.id}`,
@@ -216,7 +242,8 @@ export async function startFakeApi(
       const existing = [...runs.values()].find((r) => key !== undefined && r.key === key);
       if (existing) return { status: 200, body: view(existing) };
       const id = `run_${runs.size + 1}`;
-      const run = { id, status: "queued", key, body: request.body };
+      const run: FakeRun = { id, status: "", key, body: request.body, events: [] };
+      setStatus(run, "queued");
       runs.set(id, run);
       return { status: 201, body: view(run) };
     }
@@ -231,9 +258,23 @@ export async function startFakeApi(
           body: { error: { code: "identity_unauthenticated", message: "expired" } },
         };
       }
-      if (run.status !== "cancelled")
-        run.status = statuses.length > 1 ? statuses.shift()! : statuses[0]!;
+      if (run.status !== "cancelled") {
+        // While the run runs, each read reports one turn first; then the
+        // statuses go on.
+        if (run.status === "running" && turns.length > 0) emit(run, "turn", turns.shift()!);
+        else setStatus(run, statuses.length > 1 ? statuses.shift()! : statuses[0]!);
+      }
       return { status: 200, body: view(run) };
+    }
+    const events = request.path.match(/^\/api\/runs\/([^/?]+)\/events\?since=(\d+)$/);
+    if (events && request.method === "GET") {
+      if (options.events === "missing")
+        return { status: 404, body: { error: { code: "not_found", message: "No such route." } } };
+      const run = runs.get(events[1]!);
+      if (!run) return { status: 404, body: { error: { code: "run_not_found", message: "x" } } };
+      const since = Number(events[2]);
+      const after = run.events.filter((e) => e.seq > since);
+      return { status: 200, body: { events: after, next: after.at(-1)?.seq ?? since } };
     }
     const cancel = request.path.match(/^\/api\/runs\/([^/]+)\/cancel$/);
     if (cancel && request.method === "POST") {
@@ -242,7 +283,7 @@ export async function startFakeApi(
       if (["succeeded", "failed", "cancelled"].includes(run.status)) {
         return { status: 409, body: { error: { code: "run_not_cancellable", message: "x" } } };
       }
-      run.status = "cancelled";
+      setStatus(run, "cancelled");
       return { status: 200, body: view(run) };
     }
     return { status: 404, body: { error: { code: "not_found", message: "x" } } };

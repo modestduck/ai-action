@@ -160,11 +160,16 @@ describe("the Action", () => {
     });
     expect(start.headers["idempotency-key"]).toMatch(/^gh-4242-1-[0-9a-f]{32}$/);
     expect(start.headers["content-type"]).toBe("application/json");
-    // It polls its own api URL, not the URL in the answer.
+    // It polls its own api URL, not the URL in the answer, and reads the
+    // run's events before each read of the run, and once more at the end.
     expect(ctx.api.requests.filter((r) => r.method === "GET").map((r) => r.path)).toEqual([
+      "/api/runs/run_1/events?since=0",
       "/api/runs/run_1",
+      "/api/runs/run_1/events?since=1",
       "/api/runs/run_1",
+      "/api/runs/run_1/events?since=1",
       "/api/runs/run_1",
+      "/api/runs/run_1/events?since=2",
     ]);
     expect(result.stdout).toContain("queued");
     expect(result.stdout).toContain("running");
@@ -179,6 +184,71 @@ describe("the Action", () => {
     expect(ctx.github.reviews).toEqual([]);
     // State for the post step: the run ended, so a cancel does nothing.
     expect(result.state).toMatchObject({ run_id: "run_1", ended: "true" });
+  });
+
+  it("prints one line for each status and turn event while it waits (T082)", async () => {
+    const ctx = await setup({
+      output: review,
+      turns: [
+        { turn: 1, tools: ["read", "bash"], excerpt: "Reading the diff of PR 7." },
+        { turn: 2, tools: [], excerpt_dropped: "secret_detected" },
+        { turn: 3, tools: ["submit_result"] },
+      ],
+    });
+    const result = await action("main", ctx, {});
+    expect(result.code).toBe(0);
+    const lines = result.stdout.split("\n").filter((line) => line.startsWith("Run run_1:"));
+    expect(lines).toEqual([
+      "Run run_1: queued",
+      "Run run_1: running",
+      "Run run_1: turn 1 [read, bash]: Reading the diff of PR 7.",
+      "Run run_1: turn 2 [no tools] (excerpt not kept: secret_detected)",
+      "Run run_1: turn 3 [submit_result]",
+      "Run run_1: succeeded",
+    ]);
+  });
+
+  it("keeps a turn's excerpt on one line that can never be a runner command", async () => {
+    const ctx = await setup({
+      output: review,
+      turns: [
+        {
+          turn: 1,
+          tools: ["read"],
+          excerpt: `First line\n::set-output name=x::y\r\n::add-mask::abc ${"z".repeat(400)}`,
+        },
+      ],
+    });
+    const result = await action("main", ctx, {});
+    expect(result.code).toBe(0);
+    const lines = result.stdout.split("\n");
+    expect(lines.filter((line) => line.startsWith("::set-output"))).toEqual([]);
+    expect(lines.filter((line) => line.startsWith("::add-mask::abc"))).toEqual([]);
+    const turn = lines.find((line) => line.startsWith("Run run_1: turn 1"))!;
+    expect(turn).toContain("First line ::set-output name=x::y ::add-mask::abc zzz");
+    expect(turn.endsWith("…")).toBe(true);
+    expect([...turn.slice(turn.indexOf(": First") + 2)].length).toBe(200);
+  });
+
+  it("prints the failed status with its error code", async () => {
+    const ctx = await setup({
+      statuses: ["running", "failed"],
+      error: { code: "run_timeout" },
+    });
+    const result = await action("main", ctx, {});
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("Run run_1: failed (run_timeout)");
+  });
+
+  it("falls back to the status lines when the api has no events", async () => {
+    const ctx = await setup({ output: review, events: "missing" });
+    const result = await action("main", ctx, {});
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/::warning::No live progress for this run: not_found/);
+    const lines = result.stdout.split("\n").filter((line) => line.startsWith("Run run_1:"));
+    expect(lines).toEqual(["Run run_1: queued", "Run run_1: running", "Run run_1: succeeded"]);
+    // It stops asking for events after the first refusal.
+    expect(ctx.api.requests.filter((r) => r.path.includes("/events"))).toHaveLength(1);
   });
 
   it("posts a summary comment on the PR with the job token", async () => {

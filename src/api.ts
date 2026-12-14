@@ -1,4 +1,5 @@
-// The client of the run API (POST /runs, GET /runs/:id, POST /runs/:id/cancel).
+// The client of the run API (POST /runs, GET /runs/:id, GET /runs/:id/events,
+// POST /runs/:id/cancel).
 // Every request sends the job's OIDC token; a 401 gets one new token and one
 // more try. URLs are built from api-url, never taken from an answer.
 
@@ -14,6 +15,40 @@ export interface Run {
 }
 
 export const ENDED = new Set(["succeeded", "failed", "cancelled"]);
+
+/** One event of a run (GET /runs/:id/events). */
+export interface RunEvent {
+  seq: number;
+  type: string;
+  data: Record<string, unknown>;
+}
+
+/** The JSON answer of GET /runs/:id/events?since=<seq>. */
+export interface RunEventPage {
+  events: RunEvent[];
+  next: number;
+}
+
+function eventsOf(body: unknown, since: number): RunEventPage {
+  const page = body as { events?: unknown; next?: unknown } | undefined;
+  if (!page || !Array.isArray(page.events))
+    throw new ApiError(0, "bad_answer", "The api gave no events.");
+  const events: RunEvent[] = [];
+  for (const item of page.events as unknown[]) {
+    const event = item as Partial<RunEvent> | null;
+    if (
+      !event ||
+      typeof event.seq !== "number" ||
+      typeof event.type !== "string" ||
+      typeof event.data !== "object" ||
+      event.data === null
+    )
+      continue;
+    events.push({ seq: event.seq, type: event.type, data: event.data });
+  }
+  const next = typeof page.next === "number" ? page.next : (events.at(-1)?.seq ?? since);
+  return { events, next: Math.max(next, since) };
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -113,6 +148,14 @@ export function runApi(base: string, tokens: Tokens, options: { retryMs: number 
       const answer = await call("GET", `/runs/${checkRunId(id)}`);
       if (answer.status !== 200) throw apiError(answer);
       return runOf(answer.body);
+    },
+
+    /** GET /runs/:id/events?since=<seq>: the events after seq `since`, oldest first. */
+    async events(id: string, since: number): Promise<RunEventPage> {
+      const seq = Math.max(0, Math.trunc(since));
+      const answer = await call("GET", `/runs/${checkRunId(id)}/events?since=${seq}`);
+      if (answer.status !== 200) throw apiError(answer);
+      return eventsOf(answer.body, seq);
     },
 
     /** POST /runs/:id/cancel. */
