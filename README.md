@@ -1,5 +1,7 @@
 # modestduck/ai-action
 
+> **Decommissioned 2026-12-21.** Replaced by the Agent platform v2 plan (workshop AGP doc #238). This repo is archived and read-only.
+
 This GitHub Action starts an agent run on [ai.modestduck.com](https://ai.modestduck.com) from a workflow. It waits for the run and gives the agent's typed output to the next steps.
 
 The Action holds no secret. It proves the job's identity with the job's GitHub OIDC token. The run API matches the token to a service account by its trust rule: the repository owner, the repository, and the file path of `workflow_ref`. The policies of that service account decide which agents the job can run.
